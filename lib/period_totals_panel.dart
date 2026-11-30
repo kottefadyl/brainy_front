@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'adaptive_form.dart';
 import 'collections_api.dart';
+import 'sales_history.dart';
 
 typedef DayRange = ({String from, String to});
 
@@ -14,7 +15,9 @@ String isoDay(DateTime date) =>
   return (
     week: (
       from: isoDay(DateTime(today.year, today.month, today.day - sinceMonday)),
-      to: isoDay(DateTime(today.year, today.month, today.day - sinceMonday + 6)),
+      to: isoDay(
+        DateTime(today.year, today.month, today.day - sinceMonday + 6),
+      ),
     ),
     month: (
       from: isoDay(DateTime(today.year, today.month)),
@@ -34,10 +37,9 @@ String? parseAmount(String text) {
 String formatAmount(String value, {required bool french}) {
   final match = RegExp(r'^(-?)(\d+)(?:\.(\d+))?$').firstMatch(value);
   if (match == null) return value;
-  final whole = match.group(2)!.replaceAllMapped(
-    RegExp(r'\B(?=(\d{3})+$)'),
-    (_) => french ? ' ' : ',',
-  );
+  final whole = match
+      .group(2)!
+      .replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => french ? ' ' : ',');
   final decimals = match.group(3);
   return '${match.group(1)}$whole${decimals == null ? '' : '${french ? ',' : '.'}$decimals'}';
 }
@@ -309,9 +311,8 @@ class _PeriodTotalsPanelState extends State<PeriodTotalsPanel> {
       children: [
         Text(
           _fr ? 'Bilan du jour' : 'Today’s sales',
-          style: Theme.of(
-            context,
-          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+          style: Theme.of(context).textTheme.titleMedium
+              ?.copyWith(fontWeight: FontWeight.w600),
         ),
         const SizedBox(height: 12),
         TextField(
@@ -378,18 +379,36 @@ class _PeriodTotalsPanelState extends State<PeriodTotalsPanel> {
           builder: (context, constraints) {
             final figures = _figures(context);
             final form = _form(context, date, amount);
-            if (constraints.maxWidth < 600) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [figures, const SizedBox(height: 20), form],
-              );
-            }
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            final top = constraints.maxWidth < 600
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [figures, const SizedBox(height: 20), form],
+                  )
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: figures),
+                      const SizedBox(width: 24),
+                      Expanded(child: form),
+                    ],
+                  );
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(child: figures),
-                const SizedBox(width: 24),
-                Expanded(child: form),
+                top,
+                const SizedBox(height: 20),
+                Divider(height: 1, color: colors.outlineVariant),
+                const SizedBox(height: 16),
+                SalesHistory(
+                  api: widget.api,
+                  collectionId: widget.collection.id,
+                  formatId: _format!.id,
+                  dateFieldId: date.id,
+                  amountFieldId: amount.id,
+                  unit: _unit,
+                  french: _fr,
+                  refreshKey: widget.entries,
+                ),
               ],
             );
           },

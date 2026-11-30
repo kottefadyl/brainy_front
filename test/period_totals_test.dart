@@ -1,6 +1,7 @@
 import 'package:brainy/auth_api.dart';
 import 'package:brainy/collections_api.dart';
 import 'package:brainy/period_totals_panel.dart';
+import 'package:brainy/sales_history.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -18,6 +19,19 @@ class _Auth extends AuthApi {
     if (query.contains('analyseCollection')) {
       final input = variables['input'] as Map<String, dynamic>;
       analysed.add(input);
+      if (input['groupBy'] == 'MONTH') {
+        final year = DateTime.now().year;
+        return {
+          'analyseCollection': {
+            'rows': [
+              {'group': '$year-01', 'label': '', 'value': '4000', 'count': 2},
+              {'group': '${year - 1}-03', 'label': '', 'value': '900.25', 'count': 1},
+              {'group': '${year - 1}-04', 'label': '', 'value': '100.75', 'count': 1},
+              {'group': 'Missing date', 'label': '', 'value': '5', 'count': 1},
+            ],
+          },
+        };
+      }
       final from = input['from'] as String;
       final value = from.endsWith('-01-01')
           ? '250000'
@@ -171,6 +185,38 @@ void main() {
       expect(find.text('700 FCFA'), findsOneWidget);
       expect(find.text('250\u202f000 FCFA'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('lists every year and the months of the chosen year', (tester) async {
+      final auth = await pump(tester, _collection(totals: _config), () {});
+      final year = DateTime.now().year;
+      expect(auth.analysed.where((item) => item['groupBy'] == 'MONTH'), hasLength(1));
+      expect(find.text('Ventes par année et par mois'), findsOneWidget);
+      expect(find.text('$year'), findsOneWidget);
+      expect(find.text('${year - 1}'), findsOneWidget);
+      expect(find.text('Janvier'), findsOneWidget);
+      expect(find.text('4 000'), findsNWidgets(2)); // Year chip and January.
+      expect(find.text('Mars'), DateTime.now().month >= 3 ? findsOneWidget : findsNothing);
+
+      await tester.ensureVisible(find.text('${year - 1}'));
+      await tester.tap(find.text('${year - 1}'));
+      await tester.pumpAndSettle();
+      expect(find.text('1 001'), findsOneWidget); // 900.25 + 100.75, exact.
+      expect(find.text('900,25'), findsOneWidget);
+      expect(find.text('Décembre'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test('addAmounts and salesByYear stay exact', () {
+      expect(addAmounts('0.1', '0.2'), '0.3');
+      expect(addAmounts('12500', '7500.50'), '20000.5');
+      final years = salesByYear([
+        (group: '2025-02', value: '10'),
+        (group: '2026-11', value: '5'),
+        (group: 'Missing date', value: '9'),
+      ]);
+      expect(years.map((item) => item.year), ['2026', '2025']);
+      expect(years.last.months[1], '10');
     });
 
     testWidgets('refuses a value that is not an amount', (tester) async {
