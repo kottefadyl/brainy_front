@@ -198,7 +198,7 @@ void main() {
       expect(find.text('4 000'), findsNWidgets(2)); // Year chip and January.
       expect(find.text('Mars'), DateTime.now().month >= 3 ? findsOneWidget : findsNothing);
 
-      await tester.ensureVisible(find.text('${year - 1}'));
+      
       await tester.tap(find.text('${year - 1}'));
       await tester.pumpAndSettle();
       expect(find.text('1 001'), findsOneWidget); // 900.25 + 100.75, exact.

@@ -228,35 +228,40 @@ class _SalesHistoryState extends State<SalesHistory> {
     String monthName(int index) => (_fr ? _monthsFr : _monthsEn)[index];
 
     return frame([
-      SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: [
-            for (final item in years)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: _YearChip(
-                  year: item.year,
-                  total: _shown(item.total),
-                  selected: item.year == year.year,
-                  onTap: () => setState(() => _chosen = item.year),
-                ),
-              ),
-          ],
-        ),
+      Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final item in years)
+            _YearChip(
+              year: item.year,
+              total: _shown(item.total),
+              selected: item.year == year.year,
+              onTap: () => setState(() => _chosen = item.year),
+            ),
+        ],
       ),
       const SizedBox(height: 12),
-      for (var index = 0; index < shownMonths; index++)
-        SizedBox(
-          height: 34,
-          child: Row(
-            children: [
-              SizedBox(
-                width: 92,
-                child: Text(monthName(index), style: text.bodyMedium),
-              ),
-              Expanded(
-                child: ClipRRect(
+      // One table, so every bar starts and ends at the same place.
+      Table(
+        columnWidths: const {
+          0: FixedColumnWidth(92),
+          1: FlexColumnWidth(),
+          2: IntrinsicColumnWidth(),
+        },
+        defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+        children: [
+          for (var index = 0; index < shownMonths; index++)
+            TableRow(
+              children: [
+                SizedBox(
+                  height: 34,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(monthName(index), style: text.bodyMedium),
+                  ),
+                ),
+                ClipRRect(
                   borderRadius: BorderRadius.circular(999),
                   child: LinearProgressIndicator(
                     value: peak > 0
@@ -269,20 +274,25 @@ class _SalesHistoryState extends State<SalesHistory> {
                     semanticsLabel: monthName(index),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Text(
-                year.months[index] == null ? '—' : _shown(year.months[index]!),
-                style: year.months[index] == null
-                    ? muted
-                    : text.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                        fontFeatures: tabular,
-                      ),
-              ),
-            ],
-          ),
-        ),
+                Padding(
+                  padding: const EdgeInsets.only(left: 10),
+                  child: Text(
+                    year.months[index] == null
+                        ? '—'
+                        : _shown(year.months[index]!),
+                    textAlign: TextAlign.right,
+                    style: year.months[index] == null
+                        ? muted
+                        : text.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            fontFeatures: tabular,
+                          ),
+                  ),
+                ),
+              ],
+            ),
+        ],
+      ),
     ]);
   }
 }
