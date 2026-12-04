@@ -242,11 +242,15 @@ class BrainyFormat {
     this.singleEntry = false,
     this.maxEntries,
     this.parentFormatIds = const [],
+    this.createdBy,
+    this.updatedBy,
   });
   final String id;
   final String name;
   final String color;
   final List<BrainyField> fields;
+  /// T59: who created and last changed the data format (null for older ones: the owner).
+  final BrainyPerson? createdBy, updatedBy;
   /// T47: at most one entry may use this data format.
   final bool singleEntry;
   /// Most entries this data format accepts (1 or more); null = no limit.
@@ -284,6 +288,8 @@ class BrainyFormat {
     singleEntry: json['singleEntry'] as bool? ?? false,
     maxEntries: (json['maxEntries'] as num?)?.toInt(),
     parentFormatIds: (json['parentFormatIds'] as List<dynamic>?)?.cast<String>() ?? const [],
+    createdBy: _person(json['createdBy']),
+    updatedBy: _person(json['updatedBy']),
   );
 }
 
@@ -312,6 +318,7 @@ class BrainyCollectionMember {
     required this.addedAt,
     this.sharedFieldIds = const [],
     this.sensitiveFieldIds = const [],
+    this.permissions = const [],
   });
 
   final String userId;
@@ -321,6 +328,8 @@ class BrainyCollectionMember {
   final DateTime addedAt;
   final List<String> sharedFieldIds;
   final List<String> sensitiveFieldIds;
+  /// T59: what the member may change (empty for read only; older read-and-write members get the entry permissions).
+  final List<String> permissions;
 
   factory BrainyCollectionMember.fromJson(Map<String, dynamic> json) {
     final roleStr = (json['role'] as String? ?? 'READER').toUpperCase();
@@ -337,6 +346,7 @@ class BrainyCollectionMember {
       addedAt: DateTime.tryParse(json['addedAt'] as String? ?? '') ?? DateTime.now(),
       sharedFieldIds: (json['sharedFieldIds'] as List<dynamic>?)?.cast<String>() ?? const [],
       sensitiveFieldIds: (json['sensitiveFieldIds'] as List<dynamic>?)?.cast<String>() ?? const [],
+      permissions: (json['permissions'] as List<dynamic>?)?.cast<String>() ?? const [],
     );
   }
 }
@@ -682,7 +692,7 @@ class CollectionsApi {
   }
 
   static const _collectionFields =
-      'id ownerId name minAggregateSize templateId taskPlanner { formatId doneFieldId startFieldId endFieldId repeatFieldId intervalFieldId weekdaysFieldId completedFieldId estimateFieldId spentFieldId } bookView { enabled bodyFont headingFont fontSize lineHeight paragraphSpacing firstLineIndent marginMm textAlign pageSize showRuler chapterOnNewPage roles { formatId role } } periodTotals { formatId dateFieldId amountFieldId } fields { id name kind unit options codeListId targetObjectFormatId multiple variableName referenceMode sourceFieldId sensitivity required showInList face } formats { id name color version speechLanguage objectModel appendOnly sensitivity singleEntry maxEntries parentFormatIds copiedFromFormatId linkedSource { sourceCollectionId sourceFormatId acceptedVersion targetVersion } workflow { stateFieldId initialState transitions { from to minimumRole } requirements { state fieldIds } } fields { id name kind unit options codeListId targetObjectFormatId multiple variableName referenceMode sourceFieldId sensitivity required showInList face } } codeLists { id name version external codeCount levels codes { code labelEn labelFr parentCode active mergedInto } } units { id name symbol dimension baseUnitId factor objectFormatId version } exchangeRates { id from to rate effectiveAt } sharedObjects { id sourceCollectionId sourceFormatId sourceFormatVersion objectId sourceName objectName propertyFieldIds sensitiveFieldIds mode snapshot { fieldId name kind value unitSnapshot { id version symbol dimension factor root objectFormatId } } createdAt revokedAt } savedViews { id name layout formatIds columnFieldIds search filterFieldId filterOperator filterValue sort manualOrderFieldIds groupByFormat taskDoneFieldId taskDueFieldId taskCompletedFieldId taskPriorityFieldId calendarStartFieldId calendarEndFieldId calendarTimeZone } formulas { id name formatId expression version dependencies } stockRules { id name formatId kind productFieldId quantityFieldId version } allowNegativeStock members { userId email name role addedAt sharedFieldIds sensitiveFieldIds } memberCount calculations sharedBy { userId name }';
+      'id ownerId name minAggregateSize templateId taskPlanner { formatId doneFieldId startFieldId endFieldId repeatFieldId intervalFieldId weekdaysFieldId completedFieldId estimateFieldId spentFieldId } bookView { enabled bodyFont headingFont fontSize lineHeight paragraphSpacing firstLineIndent marginMm textAlign pageSize showRuler chapterOnNewPage roles { formatId role } } periodTotals { formatId dateFieldId amountFieldId } fields { id name kind unit options codeListId targetObjectFormatId multiple variableName referenceMode sourceFieldId sensitivity required showInList face } formats { id name color version createdBy { userId name hasPhoto } updatedBy { userId name hasPhoto } speechLanguage objectModel appendOnly sensitivity singleEntry maxEntries parentFormatIds copiedFromFormatId linkedSource { sourceCollectionId sourceFormatId acceptedVersion targetVersion } workflow { stateFieldId initialState transitions { from to minimumRole } requirements { state fieldIds } } fields { id name kind unit options codeListId targetObjectFormatId multiple variableName referenceMode sourceFieldId sensitivity required showInList face } } codeLists { id name version external codeCount levels codes { code labelEn labelFr parentCode active mergedInto } } units { id name symbol dimension baseUnitId factor objectFormatId version } exchangeRates { id from to rate effectiveAt } sharedObjects { id sourceCollectionId sourceFormatId sourceFormatVersion objectId sourceName objectName propertyFieldIds sensitiveFieldIds mode snapshot { fieldId name kind value unitSnapshot { id version symbol dimension factor root objectFormatId } } createdAt revokedAt } savedViews { id name layout formatIds columnFieldIds search filterFieldId filterOperator filterValue sort manualOrderFieldIds groupByFormat taskDoneFieldId taskDueFieldId taskCompletedFieldId taskPriorityFieldId calendarStartFieldId calendarEndFieldId calendarTimeZone } formulas { id name formatId expression version dependencies } stockRules { id name formatId kind productFieldId quantityFieldId version } allowNegativeStock members { userId email name role addedAt sharedFieldIds sensitiveFieldIds permissions } memberCount calculations sharedBy { userId name }';
   static const _entryFields =
       'id formatId correctionOf ledgerHash ledgerSequence sourceObjectId contributionLinkId contributionReceivedAt recurrence { startFieldId endFieldId timeZone frequency interval untilDate excludedDates } workflow { assigneeUserId dueAt reminderMinutesBefore history { kind from to actorUserId at assigneeUserId dueAt } } values { fieldId value measureValue { status uncertainty uncertaintyType quality instrument observedAt } largeFileId attachmentSize objectIds personIds personNames objectSnapshots { objectId capturedAt properties { fieldId name kind value unitSnapshot { id version symbol dimension factor root objectFormatId } } } unitSnapshot { id version symbol dimension factor root objectFormatId } } createdAt updatedAt createdBy { userId name hasPhoto } updatedBy { userId name hasPhoto }';
 
@@ -1689,6 +1699,15 @@ class CollectionsApi {
     );
   }
 
+  /// T59: deletes a data format that has no entries and that nothing else uses.
+  Future<BrainyCollection> removeFormat(String collectionId, String formatId) async {
+    final data = await auth.authenticatedRequest(
+      'mutation RemoveFormat(\$collectionId: String!, \$formatId: String!) { removeCollectionFormat(collectionId: \$collectionId, formatId: \$formatId) { $_collectionFields } }',
+      {'collectionId': collectionId, 'formatId': formatId},
+    );
+    return BrainyCollection.fromJson(data['removeCollectionFormat'] as Map<String, dynamic>);
+  }
+
   Future<BrainyCollection> renameCollection(String id, String name) async {
     final data = await auth.authenticatedRequest(
       'mutation Rename(\$id: String!, \$name: String!) { renameCollection(id: \$id, name: \$name) { $_collectionFields } }',
@@ -2011,6 +2030,7 @@ class CollectionsApi {
     BrainyCollectionRole role, {
     List<String>? sharedFieldIds,
     List<String>? sensitiveFieldIds,
+    List<String>? permissions,
   }) async {
     final roleName = role == BrainyCollectionRole.owner
         ? 'OWNER'
@@ -2018,13 +2038,14 @@ class CollectionsApi {
             ? 'EDITOR'
             : 'READER';
     final data = await auth.authenticatedRequest(
-      'mutation AddMember(\$collectionId: String!, \$email: String!, \$role: CollectionRole!, \$sharedFieldIds: [String!], \$sensitiveFieldIds: [String!]) { addCollectionMember(collectionId: \$collectionId, email: \$email, role: \$role, sharedFieldIds: \$sharedFieldIds, sensitiveFieldIds: \$sensitiveFieldIds) { $_collectionFields } }',
+      'mutation AddMember(\$collectionId: String!, \$email: String!, \$role: CollectionRole!, \$sharedFieldIds: [String!], \$sensitiveFieldIds: [String!], \$permissions: [CollectionPermission!]) { addCollectionMember(collectionId: \$collectionId, email: \$email, role: \$role, sharedFieldIds: \$sharedFieldIds, sensitiveFieldIds: \$sensitiveFieldIds, permissions: \$permissions) { $_collectionFields } }',
       {
         'collectionId': collectionId,
         'email': email,
         'role': roleName,
         'sharedFieldIds': sharedFieldIds,
         'sensitiveFieldIds': sensitiveFieldIds,
+        'permissions': permissions,
       },
     );
     return BrainyCollection.fromJson(data['addCollectionMember'] as Map<String, dynamic>);

@@ -106,10 +106,11 @@ class EntryAuthors extends StatelessWidget {
   }
 }
 
-/// Only the owner creates and changes data formats, so the owner is both the creator and the last editor.
+/// T59: who created and last changed a data format; older data formats are the owner's.
 class FormatAuthors extends StatelessWidget {
-  const FormatAuthors({super.key, required this.collection});
+  const FormatAuthors({super.key, required this.collection, this.format});
   final BrainyCollection collection;
+  final BrainyFormat? format;
 
   @override
   Widget build(BuildContext context) {
@@ -117,9 +118,12 @@ class FormatAuthors extends StatelessWidget {
     if (!isSharedCollection(collection) || ownerId == null) return const SizedBox.shrink();
     final fr = AppStrings.of(context).isFrench;
     final owner = (userId: ownerId, name: collection.sharedBy?.name ?? (fr ? 'Vous' : 'You'), hasPhoto: true);
+    final creator = format?.createdBy ?? owner;
+    final editor = format?.updatedBy ?? creator;
+    final same = editor.userId == creator.userId;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: _People(creator: owner, label: fr ? 'Créé et modifié par' : 'Created and edited by'),
+      child: _People(creator: creator, editor: same ? null : editor, label: same ? (fr ? 'Créé et modifié par' : 'Created and edited by') : (fr ? 'Créé par' : 'Created by')),
     );
   }
 }

@@ -2,6 +2,7 @@ import 'package:brainy/auth_api.dart';
 import 'package:brainy/brainy_theme.dart';
 import 'package:brainy/collaborators_api.dart';
 import 'package:brainy/collaborators_screen.dart';
+import 'package:brainy/collection_permissions.dart';
 import 'package:brainy/collections_api.dart';
 import 'package:brainy/workspace_collection_header.dart';
 import 'package:brainy/workspace_collection_tabs.dart';
@@ -105,16 +106,18 @@ void main() {
     await _pump(tester, Builder(builder: (context) => Scaffold(body: Center(child: FilledButton(onPressed: () => showCollectionShareSheet(context, auth: auth, collection: _collection()), child: const Text('open'))))));
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    for (final (label, role) in [('Lecture seule', 'READER'), ('Lecture et écriture', 'EDITOR')]) {
-      await tester.tap(find.byType(DropdownButtonFormField<BrainyCollectionRole?>));
+    // T59: each preset sends its permissions; the role follows them.
+    for (final (label, role, permissions) in [('Lecture seule', 'READER', <String>[]), ('Lecture et écriture', 'EDITOR', entryPermissions), ('Entrées et formats de données', 'EDITOR', allPermissions)]) {
+      await tester.tap(find.byType(DropdownButtonFormField<AccessPreset?>));
       await tester.pumpAndSettle();
       await tester.tap(find.text(label).last);
       await tester.pumpAndSettle();
       final call = auth.calls.lastWhere((item) => item.$1.contains('addCollectionMember'));
       expect(call.$2['u'], 'u2');
       expect(call.$2['r'], role);
+      expect(call.$2['g'], permissions);
     }
-    await tester.tap(find.byType(DropdownButtonFormField<BrainyCollectionRole?>));
+    await tester.tap(find.byType(DropdownButtonFormField<AccessPreset?>));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Aucun accès').last);
     await tester.pumpAndSettle();
@@ -169,7 +172,7 @@ void main() {
     testWidgets('a collection shared $label hides owner actions', (tester) async {
       await _pump(tester, Scaffold(body: ListView(children: [
         WorkspaceCollectionHeader(name: 'Maison', entryCount: 1, partialEntryCount: false, formatCount: 1, onNewEntry: () {}, onInsights: () {}, onRename: () {}, onDelete: () {}, owner: false, canWrite: canWrite),
-        SharedCollectionBanner(ownerName: 'Awa', canWrite: canWrite),
+        SharedCollectionBanner(ownerName: 'Awa', permissions: canWrite ? entryPermissions : const []),
       ])), dark: canWrite);
       expect(find.text('Gérer'), findsNothing);
       expect(find.text('Nouvelle entrée'), canWrite ? findsOneWidget : findsNothing);

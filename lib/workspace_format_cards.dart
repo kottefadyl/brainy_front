@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_strings.dart';
+import 'collection_permissions.dart';
 import 'collections_api.dart';
 import 'data_format_colors.dart';
 import 'design_tokens.dart';
@@ -21,8 +22,15 @@ class WorkspaceFormatCards extends StatelessWidget {
     required this.onCopy,
     required this.onLink,
     required this.onReview,
+    this.permissions = allPermissions,
+    this.owner = true,
+    this.onDelete,
   });
   final BrainyCollection collection;
+  /// T59: my permissions; copy and share by link stay with the owner.
+  final List<String> permissions;
+  final bool owner;
+  final ValueChanged<BrainyFormat>? onDelete;
   final Map<String, int> entryCounts;
   final bool partialCounts;
   final VoidCallback onAdd;
@@ -72,11 +80,14 @@ class WorkspaceFormatCards extends StatelessWidget {
                     width: width,
                     child: _FormatCard(
                       key: ValueKey(format.id),
-                      authors: FormatAuthors(collection: collection),
+                      authors: FormatAuthors(collection: collection, format: format),
                       format: format,
                       count: entryCounts[format.id] ?? 0,
                       partial: partialCounts,
-                      onAddEntry: () => onAddEntry(format),
+                      onAddEntry: permissions.contains(addEntries) ? () => onAddEntry(format) : null,
+                      canEdit: permissions.contains(editFormats),
+                      owner: owner,
+                      onDelete: permissions.contains(deleteFormats) && onDelete != null ? () => onDelete!(format) : null,
                       onEdit: () => onEdit(format),
                       onColor: () => onColor(format),
                       onCopy: () => onCopy(format),
@@ -89,14 +100,14 @@ class WorkspaceFormatCards extends StatelessWidget {
           },
         ),
         const SizedBox(height: 12),
-        OutlinedButton.icon(
+        if (permissions.contains(addFormats)) OutlinedButton.icon(
           onPressed: collection.formats.length >= brainyFormatColors.length
               ? null
               : onAdd,
           icon: const Icon(Icons.add_rounded, size: 18),
           label: Text(copy.text('Add data format')),
         ),
-        if (collection.formats.length >= brainyFormatColors.length)
+        if (permissions.contains(addFormats) && collection.formats.length >= brainyFormatColors.length)
           Text(
             copy.isFrench
                 ? 'Les 24 couleurs sont utilisées. Vous pouvez modifier les formats de données existants.'
@@ -120,12 +131,16 @@ class _FormatCard extends StatefulWidget {
     required this.onLink,
     required this.onReview,
     this.authors,
+    this.canEdit = true,
+    this.owner = true,
+    this.onDelete,
   });
   final BrainyFormat format;
   final Widget? authors;
   final int count;
-  final bool partial;
-  final VoidCallback onAddEntry, onEdit, onColor, onCopy, onLink, onReview;
+  final bool partial, canEdit, owner;
+  final VoidCallback? onAddEntry, onDelete;
+  final VoidCallback onEdit, onColor, onCopy, onLink, onReview;
   @override
   State<_FormatCard> createState() => _FormatCardState();
 }
@@ -289,7 +304,7 @@ class _FormatCardState extends State<_FormatCard> {
               Expanded(
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: OutlinedButton.icon(
+                  child: widget.onAddEntry == null ? const SizedBox(height: 48) : OutlinedButton.icon(
                     onPressed: widget.onAddEntry,
                     icon: const Icon(Icons.add_rounded, size: 18),
                     label: Text(fr ? 'Ajouter une entrée' : 'Add entry'),
@@ -318,7 +333,7 @@ class _FormatCardState extends State<_FormatCard> {
                   ),
                 ),
               ),
-              PopupMenuButton<String>(
+              if (widget.canEdit || widget.owner || widget.onDelete != null) PopupMenuButton<String>(
                 tooltip: fr
                     ? 'Actions du format de données'
                     : 'Data format actions',
@@ -333,24 +348,30 @@ class _FormatCardState extends State<_FormatCard> {
                       widget.onCopy();
                     case 'link':
                       widget.onLink();
+                    case 'delete':
+                      widget.onDelete?.call();
                   }
                 },
                 itemBuilder: (_) => [
-                  PopupMenuItem(
+                  if (widget.canEdit) PopupMenuItem(
                     value: 'edit',
                     child: Text(copy.text('Edit data format')),
                   ),
-                  PopupMenuItem(
+                  if (widget.canEdit) PopupMenuItem(
                     value: 'color',
                     child: Text(copy.text('Change color')),
                   ),
-                  PopupMenuItem(
+                  if (widget.owner) PopupMenuItem(
                     value: 'copy',
                     child: Text(copy.text('Copy to collection')),
                   ),
-                  PopupMenuItem(
+                  if (widget.owner) PopupMenuItem(
                     value: 'link',
                     child: Text(copy.text('Share by link')),
+                  ),
+                  if (widget.onDelete != null) PopupMenuItem(
+                    value: 'delete',
+                    child: Text(fr ? 'Supprimer le format de données' : 'Delete data format', style: TextStyle(color: Theme.of(context).colorScheme.error)),
                   ),
                 ],
               ),

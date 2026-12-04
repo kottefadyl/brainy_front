@@ -27,7 +27,9 @@ import 'auth_api.dart';
 import 'app_strings.dart';
 import 'code_picker.dart';
 import 'referentials_api.dart';
+import 'collection_permissions.dart';
 import 'collections_api.dart';
+import 'format_delete_dialog.dart';
 import 'spreadsheet_table.dart';
 import 'collection_copy_dialog.dart';
 import 'linked_format_dialog.dart';
@@ -1306,8 +1308,8 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     }
     final collection = _selected;
     if (collection == null) return const SizedBox.shrink();
-    final owner = collection.sharedBy == null;
-    final tab = !owner && _collectionTab == WorkspaceCollectionTab.formats ? WorkspaceCollectionTab.entries : _collectionTab;
+    final canFormats = _access(collection).any(formatPermissions.contains);
+    final tab = !canFormats && _collectionTab == WorkspaceCollectionTab.formats ? WorkspaceCollectionTab.entries : _collectionTab;
     final showEntries = tab == WorkspaceCollectionTab.entries;
     final showFormats = tab == WorkspaceCollectionTab.formats;
     if (showFormats) _refreshFormatCounts(collection.id);
@@ -1327,15 +1329,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   _overviewBanner(collection),
-                  if (collection.sharedBy != null) SharedCollectionBanner(ownerName: collection.sharedBy!.name, canWrite: _myRole(collection) == BrainyCollectionRole.editor),
+                  if (collection.sharedBy != null) SharedCollectionBanner(ownerName: collection.sharedBy!.name, permissions: _access(collection)),
                   BookViewLauncher(key: ValueKey('book-${collection.id}'), api: _api, collection: collection, french: _copy.isFrench, onOpenEntry: (entry) => _editEntry(entry), onChanged: _load),
                   if (isFlashCards(collection)) CardReviewBanner(key: ValueKey('cards-${collection.id}-${_entries.length}'), api: _api, collection: collection, onStart: () => openCardReview(context, api: _api, collection: collection, owner: collection.sharedBy == null, onCollectionChanged: _load)),
-                  if (collection.periodTotals != null && collection.hasCalculations) PeriodTotalsPanel(key: ValueKey(collection.id), api: _api, collection: collection, entries: _entries, french: _copy.isFrench, onSaved: () { _loadEntries(); }),
+                  if (collection.periodTotals != null && collection.hasCalculations) PeriodTotalsPanel(key: ValueKey(collection.id), api: _api, collection: collection, canAdd: _access(collection).contains(addEntries), entries: _entries, french: _copy.isFrench, onSaved: () { _loadEntries(); }),
                   OfflineSyncPanel(api: _api, userId: widget.user.id, collections: _collections, onSynced: () { _loadEntries(); }),
                   const SizedBox(height: 12),
                   WorkspaceCollectionTabs(
                     value: tab,
-                    showFormats: owner,
+                    showFormats: canFormats,
                     onChanged: (tab) => setState(() => _collectionTab = tab),
                   ),
                   const SizedBox(height: 20),
@@ -1343,7 +1345,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
                   WorkspaceEntriesHeading(
                     count: _totalCount ?? _entries.length,
                     partial: _totalCount == null && _pageCursor != null,
-                    onQuickEntry: _canWrite(collection) ? _showQuickEntry : null,
+                    onQuickEntry: _access(collection).contains(addEntries) ? _showQuickEntry : null,
                   ),
                   const SizedBox(height: 14),
                   _savedViewBar(collection),
@@ -1680,7 +1682,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         onCollectionChanged: (updated) => setState(() => _collections = [for (final item in _collections) item.id == updated.id ? updated : item]),
         onEditFormat: _editFormat,
         canWrite: _canWrite(collection),
-        canChangeStructure: collection.sharedBy == null,
+        canChangeStructure: _access(collection).contains(editFormats),
       );
     }
     final groups = view?['groupByFormat'] == true
@@ -1981,16 +1983,15 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         if (mounted) setState(() => _error = _copy.error(error));
       }
     },
-    canWrite: collection.sharedBy == null || _myRole(collection) == BrainyCollectionRole.editor,
+    canWrite: _access(collection).contains(addEntries),
     onShare: collection.sharedBy == null
         ? () async { if (await showCollectionShareSheet(context, auth: widget.api, collection: collection, onOpenCollaborators: () => openCollaborators(context, widget.api, onChanged: _load))) await _load(); }
         : null,
   );
 
-  /// T52: my role in a collection shared with me (the API only returns my own member line).
-  BrainyCollectionRole _myRole(BrainyCollection collection) =>
-      collection.members.where((member) => member.userId == widget.user.id).firstOrNull?.role ?? BrainyCollectionRole.reader;
-  bool _canWrite(BrainyCollection collection) => collection.sharedBy == null || _myRole(collection) == BrainyCollectionRole.editor;
+  /// T59: what I may change in a collection (everything in my own; the API only returns my own member line).
+  List<String> _access(BrainyCollection collection) => myPermissions(collection, widget.user.id);
+  bool _canWrite(BrainyCollection collection) => _access(collection).contains(editEntries);
 
   Widget _collectionFormat(BrainyCollection collection) => WorkspaceFormatCards(
     collection: collection,
@@ -2001,6 +2002,12 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     onCopy: (format) async { if (await showCopyToCollection(context, api: _api, source: collection, formatId: format.id)) await _load(); },
     onLink: (format) async { if (await showCopyToCollection(context, api: _api, source: collection, formatId: format.id, link: true)) await _load(); },
     onReview: (format) async { if (await showLinkedFormatUpdate(context, api: _api, collection: collection, format: format)) await _load(); },
+    permissions: _access(collection),
+    owner: collection.sharedBy == null,
+    onDelete: (format) async {
+      final counts = _formatCounts?.collectionId == collection.id ? _formatCounts!.counts : null;
+      if (await showFormatDeleteDialog(context, api: _api, collection: collection, format: format, entryCount: counts?[format.id] ?? 0) != null) await _load();
+    },
   );
 
   Widget _message(
@@ -2078,7 +2085,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     return WorkspaceEntryRow(
       key: ValueKey(entry.id), color: format.color, title: title,
       authors: isSharedCollection(collection) && entry.createdBy != null ? EntryAuthors(entry: entry, collection: collection) : null,
-      formatName: _displayFormatName(context, format), appendOnly: format.appendOnly, reminders: !BrainyPlatform.isFrozen('reminders') && _canWrite(collection), canWrite: _canWrite(collection),
+      formatName: _displayFormatName(context, format), appendOnly: format.appendOnly, reminders: !BrainyPlatform.isFrozen('reminders') && _canWrite(collection), canWrite: _canWrite(collection), canDelete: _access(collection).contains(deleteEntries),
       facts: facts, hiddenFacts: factFields.length - facts.length,
       checkboxes: entryCheckboxes(factFields.take(facts.length), entry),
       onCheck: _canWrite(collection) && !format.appendOnly && entry.ledgerHash == null && !entry.id.startsWith('offline:') ? (fieldId, checked) => _setCheckbox(entry, fieldId, checked) : null,

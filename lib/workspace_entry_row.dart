@@ -24,6 +24,7 @@ class WorkspaceEntryRow extends StatelessWidget {
     this.appendOnly = false,
     this.reminders = true,
     this.canWrite = true,
+    this.canDelete,
     this.attachment,
     this.authors,
     this.checkboxes = const {},
@@ -54,6 +55,8 @@ class WorkspaceEntryRow extends StatelessWidget {
 
   /// T52/3: false in a collection shared with me in read only.
   final bool canWrite;
+  /// T59: deleting is its own permission (defaults to [canWrite]).
+  final bool? canDelete;
   final VoidCallback onDetails;
   final ValueChanged<String> onAction;
 
@@ -160,7 +163,7 @@ class WorkspaceEntryRow extends StatelessWidget {
               PopupMenuItem(value: 'edit', child: Text(appendOnly ? (copy.isFrench ? 'Ouvrir le registre' : 'Open register') : copy.text('Edit'))),
             if (reminders) PopupMenuItem(value: 'reminder', child: Text(copy.isFrench ? 'Rappels' : 'Reminders')),
             if (canWrite) PopupMenuItem(value: 'links', child: Text(copy.isFrench ? 'Liens entre entrées' : 'Entry links')),
-            if (!appendOnly && canWrite)
+            if (!appendOnly && (canDelete ?? canWrite))
               PopupMenuItem(value: 'delete', child: Text(copy.text('Delete'), style: TextStyle(color: Theme.of(context).colorScheme.error))),
           ],
         ),

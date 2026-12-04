@@ -42,6 +42,23 @@ class AppStrings {
     if (message.contains('Only a collection owner can perform this action')) {
       return 'Seul le propriétaire de la collection peut effectuer cette action.';
     }
+    // T59: detailed permissions and data format deletion.
+    const permissionRefusals = {
+      'not allowed to add entries': 'Vous n’avez pas le droit d’ajouter des entrées dans cette collection.',
+      'not allowed to modify entries': 'Vous n’avez pas le droit de modifier les entrées de cette collection.',
+      'not allowed to delete entries': 'Vous n’avez pas le droit de supprimer des entrées dans cette collection.',
+      'not allowed to add data formats': 'Vous n’avez pas le droit d’ajouter des formats de données dans cette collection.',
+      'not allowed to modify data formats': 'Vous n’avez pas le droit de modifier les formats de données de cette collection.',
+      'not allowed to delete data formats': 'Vous n’avez pas le droit de supprimer des formats de données dans cette collection.',
+      'whose fields are all shared with you': 'Vous ne pouvez modifier qu’un format de données dont tous les champs vous sont partagés.',
+      'A collection keeps at least one data format': 'Une collection garde au moins un format de données.',
+      'still has entries': 'Ce format de données a encore des entrées. Supprimez-les d’abord.',
+      'is used by a contribution link': 'Ce format de données sert à un lien de contribution, une source de données, un registre ou une autre collection. Retirez d’abord cet usage.',
+      'is used elsewhere in this collection': 'Ce format de données est utilisé ailleurs dans la collection (champ, formule, règle ou réglage de vue). Retirez d’abord cet usage.',
+    };
+    for (final refusal in permissionRefusals.entries) {
+      if (message.contains(refusal.key)) return refusal.value;
+    }
     for (final rule in [
       'An object data format needs a title field',
       'Give this object a name',

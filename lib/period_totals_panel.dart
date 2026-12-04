@@ -52,7 +52,11 @@ class PeriodTotalsPanel extends StatefulWidget {
     required this.entries,
     required this.french,
     required this.onSaved,
+    this.canAdd = true,
   });
+
+  /// T59: only people allowed to add entries record a sale.
+  final bool canAdd;
 
   final CollectionsApi api;
   final BrainyCollection collection;
@@ -379,7 +383,9 @@ class _PeriodTotalsPanelState extends State<PeriodTotalsPanel> {
           builder: (context, constraints) {
             final figures = _figures(context);
             final form = _form(context, date, amount);
-            final top = constraints.maxWidth < 600
+            final top = !widget.canAdd
+                ? figures
+                : constraints.maxWidth < 600
                 ? Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [figures, const SizedBox(height: 20), form],

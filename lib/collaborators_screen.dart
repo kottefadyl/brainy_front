@@ -8,7 +8,9 @@ import 'app_strings.dart';
 import 'auth_api.dart';
 import 'collaborators_api.dart';
 import 'collection_members_panel.dart';
+import 'collection_permissions.dart';
 import 'collections_api.dart';
+import 'member_access_picker.dart';
 
 const _teal = Color(0xFF0E6E66), _tealSoft = Color(0xFFE3F6F4), _tealDark = Color(0xFF5EEAD4), _tealDarkSoft = Color(0x242DD4BF);
 Color _ink(BuildContext context) => Theme.of(context).brightness == Brightness.dark ? _tealDark : _teal;
@@ -317,13 +319,14 @@ class _ShareSheet extends StatefulWidget {
 class _ShareSheetState extends State<_ShareSheet> {
   late final _api = CollaboratorsApi(widget.auth);
   List<BrainyCollaborator>? _people;
-  late final Map<String, BrainyCollectionRole?> _access = {for (final member in widget.collection.members) member.userId: member.role};
+  // T59: each person's permissions (null = no access).
+  late final Map<String, List<String>?> _access = {for (final member in widget.collection.members) member.userId: memberPermissions(member.role, member.permissions)};
   String? _error, _saving, _saved;
   bool _changed = false;
   String _query = '';
   // Opens on the people who already have access once the collection is shared.
   late bool _peopleTab = _memberCount > 0;
-  int get _memberCount => _access.values.where((role) => role != null).length;
+  int get _memberCount => _access.values.where((access) => access != null).length;
 
   bool get _fr => AppStrings.of(context).isFrench;
   String _t(String en, String fr) => _fr ? fr : en;
@@ -335,15 +338,15 @@ class _ShareSheetState extends State<_ShareSheet> {
     _api.list().then((people) { if (mounted) setState(() => _people = [...people.where((person) => _access[person.userId] != null), ...people.where((person) => _access[person.userId] == null)]); }).catchError((Object error) { if (mounted) setState(() => _error = collaboratorError(error, _fr)); });
   }
 
-  Future<void> _change(BrainyCollaborator person, BrainyCollectionRole? role) async {
+  Future<void> _change(BrainyCollaborator person, List<String>? permissions) async {
     setState(() { _saving = person.userId; _error = null; _saved = null; });
     try {
-      if (role == null) {
+      if (permissions == null) {
         await _api.unshare(widget.collection.id, person.userId);
       } else {
-        await _api.share(widget.collection, person.userId, role);
+        await _api.share(widget.collection, person.userId, permissions);
       }
-      if (mounted) setState(() { _access[person.userId] = role; _saved = person.userId; _changed = true; });
+      if (mounted) setState(() { _access[person.userId] = permissions; _saved = person.userId; _changed = true; });
     } catch (error) {
       if (mounted) setState(() => _error = collaboratorError(error, _fr));
     } finally {
@@ -382,10 +385,10 @@ class _ShareSheetState extends State<_ShareSheet> {
                   api: _api,
                   collection: widget.collection,
                   onAddPeople: () => setState(() => _peopleTab = false),
-                  onChanged: (userId, role) => setState(() { _access[userId] = role; _changed = true; }),
+                  onChanged: (userId, permissions) => setState(() { _access[userId] = permissions; _changed = true; }),
                 ),
               if (!_peopleTab) ...[
-              _Help(_t('Read only: they see the entries. Read and write: they can also add, edit and delete entries. Data formats, the collection name and sharing stay yours.', 'Lecture seule : la personne voit les entrées. Lecture et écriture : elle peut aussi ajouter, modifier et supprimer des entrées. Les formats de données, le nom de la collection et le partage restent à vous.')),
+              _Help(_t('Read only: they see the entries. Read and write: they can also add, modify and delete entries. Entries and data formats: they can also add, modify and delete data formats. Custom: choose each action. The collection name and sharing stay yours.', 'Lecture seule : la personne voit les entrées. Lecture et écriture : elle peut aussi ajouter, modifier et supprimer des entrées. Entrées et formats de données : elle peut aussi ajouter, modifier et supprimer des formats de données. Personnalisé : choisissez chaque action. Le nom de la collection et le partage restent à vous.')),
               if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: TextStyle(color: theme.colorScheme.error))),
               const SizedBox(height: 12),
               if (_people == null && _error == null) Text(_t('Loading…', 'Chargement…'), style: TextStyle(color: muted)),
@@ -411,17 +414,14 @@ class _ShareSheetState extends State<_ShareSheet> {
                       ),
                     ]),
                     const SizedBox(height: 8),
-                    DropdownButtonFormField<BrainyCollectionRole?>(
+                    MemberAccessPicker(
                       key: ValueKey('access-${person.userId}'),
-                      isExpanded: true,
-                      initialValue: _access[person.userId] == BrainyCollectionRole.owner ? null : _access[person.userId],
-                      decoration: InputDecoration(labelText: _t('Access for ${person.name}', 'Accès de ${person.name}'), isDense: true),
-                      items: [
-                        DropdownMenuItem(value: null, child: Text(_t('No access', 'Aucun accès'))),
-                        DropdownMenuItem(value: BrainyCollectionRole.reader, child: Text(_t('Read only', 'Lecture seule'))),
-                        DropdownMenuItem(value: BrainyCollectionRole.editor, child: Text(_t('Read and write', 'Lecture et écriture'))),
-                      ],
-                      onChanged: _saving == person.userId ? null : (role) => _change(person, role),
+                      allowNone: true,
+                      permissions: _access[person.userId],
+                      personName: person.name,
+                      french: _fr,
+                      enabled: _saving != person.userId,
+                      onChanged: (permissions) => _change(person, permissions),
                     ),
                   ]),
                 ),
@@ -436,9 +436,10 @@ class _ShareSheetState extends State<_ShareSheet> {
 
 /// T52: reminds a collaborator what they can do in a collection shared with them.
 class SharedCollectionBanner extends StatelessWidget {
-  const SharedCollectionBanner({super.key, required this.ownerName, required this.canWrite});
+  const SharedCollectionBanner({super.key, required this.ownerName, required this.permissions});
   final String ownerName;
-  final bool canWrite;
+  /// T59: what I may change in this collection.
+  final List<String> permissions;
 
   @override
   Widget build(BuildContext context) {
@@ -454,14 +455,9 @@ class SharedCollectionBanner extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
           decoration: BoxDecoration(color: _soft(context), borderRadius: BorderRadius.circular(999)),
-          child: Text(canWrite ? (fr ? 'Lecture et écriture' : 'Read and write') : (fr ? 'Lecture seule' : 'Read only'), style: TextStyle(color: _ink(context), fontWeight: FontWeight.w600, fontSize: 13)),
+          child: Text(presetLabel(presetOf(permissions), fr), style: TextStyle(color: _ink(context), fontWeight: FontWeight.w600, fontSize: 13)),
         ),
-        Text(
-          canWrite
-              ? (fr ? 'Vous pouvez ajouter, modifier et supprimer des entrées. La structure reste gérée par le propriétaire.' : 'You can add, edit and delete entries. The owner keeps managing the structure.')
-              : (fr ? 'Vous pouvez consulter et copier les entrées, sans les modifier.' : 'You can view and copy entries, without changing them.'),
-          style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 13),
-        ),
+        Text(describePermissions(permissions, fr), style: TextStyle(color: theme.colorScheme.onSurfaceVariant, fontSize: 13)),
       ]),
     );
   }

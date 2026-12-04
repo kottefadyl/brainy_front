@@ -22,11 +22,13 @@ class BrainyCollaborator {
 
 /// One person a collection is shared with, as listed for its owner.
 class BrainyCollectionMemberSummary {
-  const BrainyCollectionMemberSummary({required this.userId, required this.name, required this.email, required this.role, required this.hasPhoto});
+  const BrainyCollectionMemberSummary({required this.userId, required this.name, required this.email, required this.role, required this.hasPhoto, this.permissions = const []});
 
   final String userId, name, email;
   final BrainyCollectionRole role;
   final bool hasPhoto;
+  /// T59: what the person may change (already completed by the API for older members).
+  final List<String> permissions;
 
   factory BrainyCollectionMemberSummary.fromJson(Map<String, dynamic> json) => BrainyCollectionMemberSummary(
         userId: json['userId'] as String,
@@ -34,6 +36,7 @@ class BrainyCollectionMemberSummary {
         email: json['email'] as String,
         role: json['role'] == 'EDITOR' ? BrainyCollectionRole.editor : BrainyCollectionRole.reader,
         hasPhoto: json['hasPhoto'] as bool? ?? false,
+        permissions: (json['permissions'] as List<dynamic>?)?.cast<String>() ?? const [],
       );
 }
 
@@ -102,18 +105,19 @@ class CollaboratorsApi {
   Future<void> end(String userId) => auth.authenticatedRequest('mutation(\$userId:String!){endCollaboration(userId:\$userId)}', {'userId': userId});
 
   /// Shares [collection] with a collaborator, keeping any field restriction already set (T28).
-  Future<void> share(BrainyCollection collection, String userId, BrainyCollectionRole role) {
+  /// T59: [permissions] decide the access (empty = read only).
+  Future<void> share(BrainyCollection collection, String userId, List<String> permissions) {
     final member = collection.members.where((item) => item.userId == userId).firstOrNull;
     return auth.authenticatedRequest(
-      'mutation(\$c:String!,\$u:String!,\$r:CollectionRole!,\$s:[String!],\$p:[String!]){addCollectionMember(collectionId:\$c,memberUserId:\$u,role:\$r,sharedFieldIds:\$s,sensitiveFieldIds:\$p){id}}',
-      {'c': collection.id, 'u': userId, 'r': role == BrainyCollectionRole.editor ? 'EDITOR' : 'READER', 's': member?.sharedFieldIds, 'p': member?.sensitiveFieldIds},
+      'mutation(\$c:String!,\$u:String!,\$r:CollectionRole!,\$s:[String!],\$p:[String!],\$g:[CollectionPermission!]){addCollectionMember(collectionId:\$c,memberUserId:\$u,role:\$r,sharedFieldIds:\$s,sensitiveFieldIds:\$p,permissions:\$g){id}}',
+      {'c': collection.id, 'u': userId, 'r': permissions.isEmpty ? 'READER' : 'EDITOR', 's': member?.sharedFieldIds, 'p': member?.sensitiveFieldIds, 'g': permissions},
     );
   }
 
   /// People [collectionId] is shared with, sorted by name, searched and paged on the server (owner only).
   Future<CollectionMembersPage> members(String collectionId, {String search = '', int offset = 0, int limit = 50}) async {
     final data = (await auth.authenticatedRequest(
-      'query(\$c:String!,\$s:String,\$o:Int,\$l:Int){collectionMembers(collectionId:\$c,search:\$s,offset:\$o,limit:\$l){total offset items{userId name email role hasPhoto}}}',
+      'query(\$c:String!,\$s:String,\$o:Int,\$l:Int){collectionMembers(collectionId:\$c,search:\$s,offset:\$o,limit:\$l){total offset items{userId name email role permissions hasPhoto}}}',
       {'c': collectionId, 's': search, 'o': offset, 'l': limit},
     ))['collectionMembers'] as Map<String, dynamic>;
     return (

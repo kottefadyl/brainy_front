@@ -8,6 +8,7 @@ import 'app_strings.dart';
 import 'collaborators_api.dart';
 import 'collections_api.dart';
 import 'entry_authors.dart';
+import 'member_access_picker.dart';
 
 const collectionMembersPageSize = 50;
 
@@ -16,8 +17,8 @@ class CollectionMembersPanel extends StatefulWidget {
   final CollaboratorsApi api;
   final BrainyCollection collection;
 
-  /// Called after an access was changed; a null role means the person lost access.
-  final void Function(String userId, BrainyCollectionRole? role) onChanged;
+  /// Called after an access was changed; null permissions mean the person lost access.
+  final void Function(String userId, List<String>? permissions) onChanged;
   final VoidCallback onAddPeople;
 
   @override
@@ -62,11 +63,11 @@ class _CollectionMembersPanelState extends State<CollectionMembersPanel> {
     _debounce = Timer(const Duration(milliseconds: 250), () { _search = value.trim(); _offset = 0; _load(); });
   }
 
-  Future<void> _setRole(BrainyCollectionMemberSummary person, BrainyCollectionRole role) async {
+  Future<void> _setAccess(BrainyCollectionMemberSummary person, List<String> permissions) async {
     setState(() { _saving = person.userId; _error = null; });
     try {
-      await widget.api.share(widget.collection, person.userId, role);
-      widget.onChanged(person.userId, role);
+      await widget.api.share(widget.collection, person.userId, permissions);
+      widget.onChanged(person.userId, permissions);
       await _load();
     } catch (error) {
       if (mounted) setState(() => _error = collaboratorError(error, _fr));
@@ -154,16 +155,13 @@ class _CollectionMembersPanelState extends State<CollectionMembersPanel> {
                 ),
               ]),
               const SizedBox(height: 6),
-              DropdownButtonFormField<BrainyCollectionRole>(
-                key: ValueKey('member-${person.userId}-${person.role}'),
-                isExpanded: true,
-                initialValue: person.role,
-                decoration: InputDecoration(labelText: _t('Access for ${person.name}', 'Accès de ${person.name}'), isDense: true),
-                items: [
-                  DropdownMenuItem(value: BrainyCollectionRole.reader, child: Text(_t('Read only', 'Lecture seule'))),
-                  DropdownMenuItem(value: BrainyCollectionRole.editor, child: Text(_t('Read and write', 'Lecture et écriture'))),
-                ],
-                onChanged: _saving == person.userId ? null : (role) { if (role != null && role != person.role) _setRole(person, role); },
+              MemberAccessPicker(
+                key: ValueKey('member-${person.userId}'),
+                permissions: person.permissions,
+                personName: person.name,
+                french: _fr,
+                enabled: _saving != person.userId,
+                onChanged: (permissions) => _setAccess(person, permissions ?? const []),
               ),
             ]),
           ),
